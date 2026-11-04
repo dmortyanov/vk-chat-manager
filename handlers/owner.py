@@ -414,6 +414,49 @@ async def cmd_show_links(message: Message):
     await message.reply("\n".join(lines))
 
 
+@labeler.message(CommandRule(["передать", "transfer"]))
+async def cmd_transfer_ownership(message: Message):
+    """Передача прав Спец администратора другому участнику беседы"""
+    if message.peer_id < 2000000000:
+        return await message.reply("❌ Команда доступна только в беседах!")
+
+    caller_role = await check_user_role(message.peer_id, message.from_id)
+    if caller_role < Role.OWNER:
+        return
+
+    # Проверяем, что вызывающий действительно owner этой беседы
+    chat = await Repository.get_chat(message.peer_id)
+    if not chat or chat.get("owner_id") != message.from_id:
+        return await message.reply("❌ Только текущий Спец администратор (создатель) беседы может передавать права!")
+
+    target_id, _ = await resolve_target_and_args(message, message.ctx_api, command_name="передать")
+    if not target_id:
+        return await message.reply(
+            "❌ Укажите пользователя, которому хотите передать права Спец администратора "
+            "(ответом на сообщение, ссылкой или @упоминанием).\n\n"
+            "Пример: /передать @user"
+        )
+
+    if target_id == message.from_id:
+        return await message.reply("❌ Вы уже являетесь Спец администратором этой беседы!")
+
+    if not await is_user_in_chat(message.peer_id, target_id, message.ctx_api):
+        return await message.reply("❌ Данного пользователя нет в этой беседе!")
+
+    # Выполняем передачу
+    await Repository.transfer_ownership(message.peer_id, message.from_id, target_id)
+
+    old_owner_mention = await get_user_mention(message.from_id, message.ctx_api)
+    new_owner_mention = await get_user_mention(target_id, message.ctx_api)
+
+    await message.answer(
+        f"👑 Права Спец администратора успешно переданы!\n\n"
+        f"📤 Передал: {old_owner_mention} (теперь Администратор)\n"
+        f"📥 Получил: {new_owner_mention} (теперь Спец администратор)\n\n"
+        f"💡 Новый Спец администратор теперь имеет полный контроль над беседой."
+    )
+
+
 @labeler.message(CommandRule(["акик", "allkick"]))
 async def cmd_allkick(message: Message):
     """

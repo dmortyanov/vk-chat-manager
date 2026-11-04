@@ -528,3 +528,35 @@ class Repository:
             ) as cursor:
                 await db.commit()
                 return cursor.rowcount
+
+    @staticmethod
+    async def transfer_ownership(peer_id: int, old_owner_id: int, new_owner_id: int):
+        """Передаёт права владельца беседы от одного пользователя другому"""
+        async with get_db() as db:
+            # 1. Обновляем owner_id в таблице chats
+            await db.execute(
+                "UPDATE chats SET owner_id = ? WHERE peer_id = ?",
+                (new_owner_id, peer_id)
+            )
+            # 2. Понижаем старого владельца до администратора
+            await db.execute(
+                """
+                INSERT INTO chat_members (peer_id, user_id, role) VALUES (?, ?, ?)
+                ON CONFLICT(peer_id, user_id) DO UPDATE SET role = ?
+                """,
+                (peer_id, old_owner_id, Role.ADMIN, Role.ADMIN)
+            )
+            # 3. Повышаем нового владельца до OWNER
+            await db.execute(
+                """
+                INSERT INTO chat_members (peer_id, user_id, role) VALUES (?, ?, ?)
+                ON CONFLICT(peer_id, user_id) DO UPDATE SET role = ?
+                """,
+                (peer_id, new_owner_id, Role.OWNER, Role.OWNER)
+            )
+            # 4. Переносим привязки (chat_links) со старого владельца на нового для этой беседы
+            await db.execute(
+                "UPDATE chat_links SET owner_id = ? WHERE owner_id = ? AND peer_id = ?",
+                (new_owner_id, old_owner_id, peer_id)
+            )
+            await db.commit()
